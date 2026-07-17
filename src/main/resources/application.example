@@ -1,0 +1,12 @@
+spring.application.name=hidden-fleet
+
+
+
+spring.datasource.url=
+spring.jpa.hibernate.ddl-auto=
+spring.datasource.username=
+spring.datasource.password=
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.show-sql=false
+spring.jpa.properties.hibernate.format_sql=true
+
