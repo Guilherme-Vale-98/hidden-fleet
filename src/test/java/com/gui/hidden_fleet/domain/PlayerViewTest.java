@@ -40,8 +40,8 @@ class PlayerViewTest {
     @Test
     void viewRecordsMyShotsOnEnemyWithOutcomes() {
         Game game = startedGame();
-        game.fire(ALICE, Coordinate.parse("A1")); // hits bob's carrier
-        game.fire(BOB, Coordinate.parse("J10"));  // miss on alice
+        game.fire(ALICE, Coordinate.parse("A1"));
+        game.fire(BOB, Coordinate.parse("J10"));
         PlayerView aliceView = game.viewFor(ALICE);
         assertThat(aliceView.myShotsOnEnemy())
                 .containsEntry(Coordinate.parse("A1"), ShotResult.Outcome.HIT);
@@ -51,11 +51,9 @@ class PlayerViewTest {
     @Test
     void enemyViewNeverLeaksUnhitShipCells() {
         Game game = startedGame();
-        game.fire(ALICE, Coordinate.parse("A1")); // alice hits ONE cell of bob's carrier
+        game.fire(ALICE, Coordinate.parse("A1"));
         PlayerView aliceView = game.viewFor(ALICE);
-        // Alice knows only the single cell she fired at — not the rest of bob's carrier.
         assertThat(aliceView.myShotsOnEnemy().keySet()).containsExactly(Coordinate.parse("A1"));
-        // Bob still sees his own ships in full.
         PlayerView bobView = game.viewFor(BOB);
         assertThat(bobView.ownShipCells()).contains(Coordinate.parse("B1"));
     }

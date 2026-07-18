@@ -5,5 +5,5 @@ import com.gui.hidden_fleet.domain.ShipPlacement;
 
 import java.util.List;
 
-public record PlacementCommand(PlayerId playerId, List<ShipPlacement> shipPlacements) implements Command {
+public record PlacementCommand(PlayerId playerId, List<ShipPlacement> shipPlacements) implements PlayerCommand {
 }

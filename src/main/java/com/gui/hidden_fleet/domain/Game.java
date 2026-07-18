@@ -10,7 +10,6 @@ public class Game {
 
     public enum State { WAITING_FOR_OPPONENT, PLACING_SHIPS, IN_PROGRESS, FINISHED }
 
-    /** One entry in the ordered shot history: who fired, where, and the outcome. */
     public record FiredShot(PlayerId shooter, Coordinate target, ShotResult result) {}
 
     private final GameId gameId;
@@ -29,34 +28,43 @@ public class Game {
         this.playerA = playerA;
     }
 
-    public void join(PlayerId playerB) {
+    public Result<Void> join(PlayerId playerB) {
         if (state != State.WAITING_FOR_OPPONENT) {
-            throw new IllegalStateException("Game is not open to join");
+            return Result.err("Game is not open to join");
         }
         this.playerB = playerB;
         this.state = State.PLACING_SHIPS;
+        return Result.ok(null);
     }
 
-    public void placeShips(PlayerId playerId, List<ShipPlacement> placements) {
+    public Result<Void> placeShips(PlayerId playerId, List<ShipPlacement> placements) {
         if (state != State.PLACING_SHIPS) {
-            throw new IllegalStateException("Not in placement phase");
+            return Result.err("Not in placement phase");
         }
-        boardOf(playerId).placeFleet(placements);
+        Result<Void> placement = boardOf(playerId).placeFleet(placements);
+        if (placement instanceof Result.Err<Void>) {
+            return placement;
+        }
         if (boardA.isFleetPlaced() && boardB.isFleetPlaced()) {
             state = State.IN_PROGRESS;
             currentTurn = playerA;
         }
+        return Result.ok(null);
     }
 
-    public ShotResult fire(PlayerId playerId, Coordinate target) {
+    public Result<ShotResult> fire(PlayerId playerId, Coordinate target) {
         if (state != State.IN_PROGRESS) {
-            throw new IllegalStateException("Game is not in progress");
+            return Result.err("Game is not in progress");
         }
         if (!playerId.equals(currentTurn)) {
-            throw new IllegalStateException("Not your turn");
+            return Result.err("Not your turn");
         }
         Board opponentBoard = boardOf(opponentOf(playerId));
-        ShotResult result = opponentBoard.receiveShot(target);
+        Result<ShotResult> shot = opponentBoard.receiveShot(target);
+        if (!(shot instanceof Result.Ok<ShotResult> ok)) {
+            return shot;
+        }
+        ShotResult result = ok.value();
         history.add(new FiredShot(playerId, target, result));
         if (opponentBoard.allShipsSunk()) {
             state = State.FINISHED;
@@ -64,14 +72,9 @@ public class Game {
         } else {
             currentTurn = opponentOf(playerId);
         }
-        return result;
+        return Result.ok(result);
     }
 
-    /**
-     * The view a given player is allowed to see. Built only from that player's own
-     * board and their own fired shots, so an opponent's un-hit ships are structurally
-     * unreachable — there is no code path that copies them into this view.
-     */
     public PlayerView viewFor(PlayerId playerId) {
         Board own = boardOf(playerId);
         var ownShipCells = own.ships().stream()

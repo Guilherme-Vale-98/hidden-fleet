@@ -30,7 +30,6 @@ class GameTest {
         return game;
     }
 
-    // Columns F..J are empty in the fleet layout above, so shots there always miss.
     static List<Coordinate> emptyCells() {
         List<Coordinate> cells = new ArrayList<>();
         for (char c = 'F'; c <= 'J'; c++) {
@@ -72,30 +71,27 @@ class GameTest {
     @Test
     void firingOutOfTurnIsRejected() {
         Game game = startedGame();
-        assertThatThrownBy(() -> game.fire(BOB, Coordinate.parse("A1")))
-                .isInstanceOf(IllegalStateException.class);
+        assertThat(game.fire(BOB, Coordinate.parse("A1"))).isInstanceOf(Result.Err.class);
     }
 
     @Test
     void firingBeforeGameStartIsRejected() {
         Game game = new Game(GameId.random(), ALICE);
         game.join(BOB);
-        assertThatThrownBy(() -> game.fire(ALICE, Coordinate.parse("A1")))
-                .isInstanceOf(IllegalStateException.class);
+        assertThat(game.fire(ALICE, Coordinate.parse("A1"))).isInstanceOf(Result.Err.class);
     }
 
     @Test
     void turnFlipsAfterAShot() {
         Game game = startedGame();
-        game.fire(ALICE, Coordinate.parse("J1")); // miss on bob's empty column
+        game.fire(ALICE, Coordinate.parse("J1"));
         assertThat(game.currentTurn()).isEqualTo(BOB);
     }
 
     @Test
     void firingAfterGameFinishedIsRejected() {
         Game game = playAliceToVictory();
-        assertThatThrownBy(() -> game.fire(BOB, Coordinate.parse("J1")))
-                .isInstanceOf(IllegalStateException.class);
+        assertThat(game.fire(BOB, Coordinate.parse("J1"))).isInstanceOf(Result.Err.class);
     }
 
     @Test
@@ -108,23 +104,22 @@ class GameTest {
     @Test
     void historyRecordsEachShot() {
         Game game = startedGame();
-        game.fire(ALICE, Coordinate.parse("A1")); // hits bob's carrier
+        game.fire(ALICE, Coordinate.parse("A1"));
         assertThat(game.history()).hasSize(1);
         assertThat(game.history().get(0).shooter()).isEqualTo(ALICE);
         assertThat(game.history().get(0).result().outcome()).isEqualTo(ShotResult.Outcome.HIT);
     }
 
-    // Alice fires at every one of bob's 17 occupied cells; bob answers with harmless misses.
     private static Game playAliceToVictory() {
         Game game = startedGame();
         List<Coordinate> aliceTargets = List.of(
                 Coordinate.parse("A1"), Coordinate.parse("B1"), Coordinate.parse("C1"),
-                Coordinate.parse("D1"), Coordinate.parse("E1"),                 // carrier (5)
+                Coordinate.parse("D1"), Coordinate.parse("E1"),
                 Coordinate.parse("A3"), Coordinate.parse("B3"), Coordinate.parse("C3"),
-                Coordinate.parse("D3"),                                          // battleship (4)
-                Coordinate.parse("A5"), Coordinate.parse("B5"), Coordinate.parse("C5"), // cruiser (3)
-                Coordinate.parse("A7"), Coordinate.parse("B7"), Coordinate.parse("C7"), // submarine (3)
-                Coordinate.parse("A9"), Coordinate.parse("B9"));                 // destroyer (2)
+                Coordinate.parse("D3"),
+                Coordinate.parse("A5"), Coordinate.parse("B5"), Coordinate.parse("C5"),
+                Coordinate.parse("A7"), Coordinate.parse("B7"), Coordinate.parse("C7"),
+                Coordinate.parse("A9"), Coordinate.parse("B9"));
         Iterator<Coordinate> bobMisses = emptyCells().iterator();
         for (Coordinate t : aliceTargets) {
             game.fire(ALICE, t);
