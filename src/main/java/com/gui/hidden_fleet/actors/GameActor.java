@@ -7,6 +7,7 @@ import com.gui.hidden_fleet.domain.PlayerId;
 import com.gui.hidden_fleet.domain.Result;
 import com.gui.hidden_fleet.domain.ShotResult;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -16,6 +17,7 @@ public class GameActor {
     private final Game game;
     private final BlockingQueue<Command> mailbox = new LinkedBlockingQueue<>();
     private final EventSink eventSink;
+    private Thread worker;
 
     public GameActor(Game game, EventSink eventSink) {
         this.game = game;
@@ -23,11 +25,13 @@ public class GameActor {
     }
 
     public void start() {
-        Thread.ofVirtual()
+        worker = Thread.ofVirtual()
                 .name("game-actor-" + game.gameId())
                 .start(this::runLoop);
     }
-
+    public boolean awaitTermination(Duration timeout) throws InterruptedException {
+        return worker.join(timeout);
+    }
     public void send(Command cmd) {
         mailbox.add(cmd);
     }
