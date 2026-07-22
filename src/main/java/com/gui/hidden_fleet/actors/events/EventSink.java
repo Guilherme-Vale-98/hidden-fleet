@@ -1,4 +1,4 @@
-package com.gui.hidden_fleet.actors;
+package com.gui.hidden_fleet.actors.events;
 
 import com.gui.hidden_fleet.actors.events.Event;
 
