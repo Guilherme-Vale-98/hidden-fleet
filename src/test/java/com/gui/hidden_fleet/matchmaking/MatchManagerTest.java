@@ -7,6 +7,7 @@ import com.gui.hidden_fleet.actors.events.EventSinkFactory;
 import com.gui.hidden_fleet.actors.events.OpponentJoined;
 import com.gui.hidden_fleet.domain.GameId;
 import com.gui.hidden_fleet.domain.PlayerId;
+import org.hibernate.mapping.Join;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -18,13 +19,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
 class MatchManagerTest {
 
@@ -54,6 +52,35 @@ class MatchManagerTest {
             Thread.sleep(5);
         }
         fail("Timed out waiting for event: " + type.getSimpleName());
+    }
+
+
+    private <T> List<T> runConcurrently(int count, IntFunction<T> action) throws InterruptedException {
+        CountDownLatch startGate = new CountDownLatch(1);
+        Queue<T> results = new ConcurrentLinkedQueue<>();
+        Queue<Throwable> failures = new ConcurrentLinkedQueue<>();
+        List<Thread> threads = new ArrayList<>();
+
+        for (int i = 0; i < count; i++) {
+            int index = i;
+            Thread thread = new Thread(() -> {
+                try {
+                    startGate.await();
+                    results.add(action.apply(index));
+                } catch (Throwable ex) {
+                    failures.add(ex);
+                }
+            });
+            thread.start();
+            threads.add(thread);
+        }
+        startGate.countDown();
+        for (Thread thread : threads) {
+            thread.join();
+        }
+
+        assertTrue(failures.isEmpty(), "a producer thread threw: " + failures);
+        return List.copyOf(results);
     }
 
     @Test
@@ -89,29 +116,8 @@ class MatchManagerTest {
     void concurrentCreatesProduceDistinctCodesAndIds() throws InterruptedException {
         MatchManager manager = newManager();
         int threadCount = 50;
-        CountDownLatch startGate = new CountDownLatch(1);
-        Queue<GameHandle> handles = new ConcurrentLinkedQueue<>();
-        Queue<Throwable> failures = new ConcurrentLinkedQueue<>();
-        List<Thread> producers = new ArrayList<>();
+        List<GameHandle> handles = runConcurrently(threadCount, i -> manager.create(ALICE));
 
-        for (int i = 0; i < threadCount; i++) {
-            Thread producer = new Thread(() -> {
-                try {
-                    startGate.await();
-                    handles.add(manager.create(ALICE));
-                } catch (Throwable ex) {
-                    failures.add(ex);
-                }
-            });
-            producer.start();
-            producers.add(producer);
-        }
-        startGate.countDown();
-        for (Thread producer : producers) {
-            producer.join();
-        }
-
-        assertTrue(failures.isEmpty(), "producers threw: " + failures);
         assertEquals(threadCount, handles.size());
 
         Set<String> codes = handles.stream().map(GameHandle::code).collect(Collectors.toSet());
@@ -140,4 +146,109 @@ class MatchManagerTest {
         assertEquals("BBBB-BBBB", second.code());
         assertNotEquals(first.code(), second.code());
     }
+
+
+    @Test
+    void whenPlayerJoinsAMatchTheGameAddsPlayerB() throws InterruptedException {
+        MatchManager matchManager = newManager();
+        GameHandle gameHandle = matchManager.create(ALICE);
+        JoinResult result = matchManager.join(BOB, gameHandle.code());
+        assertInstanceOf(Joined.class, result);
+        awaitEvent(sinks.get(gameHandle.gameId()), OpponentJoined.class);
+    }
+
+
+    @Test
+    void whenPlayerJoinsAMatchThatDoesntExistReturnNotFound(){
+        MatchManager matchManager = newManager();
+        JoinResult result = matchManager.join(BOB, "oikjo");
+        assertInstanceOf(NotFound.class, result);
+    }
+
+    @Test
+    void whenPlayerJoinsABusyMatchReturnNotJoinable(){
+        MatchManager matchManager = newManager();
+        GameHandle gameHandle = matchManager.create(ALICE);
+        matchManager.join(BOB, gameHandle.code());
+
+        JoinResult result = matchManager.join(BOB, gameHandle.code());
+        assertInstanceOf(NotJoinable.class, result);
+
+    }
+
+    @Test
+    void whenPlayerSelfJoinsReturnSelfJoin(){
+        MatchManager matchManager = newManager();
+        GameHandle gameHandle = matchManager.create(ALICE);
+        JoinResult result = matchManager.join(ALICE, gameHandle.code());
+        assertInstanceOf(SelfJoin.class, result);
+
+    }
+
+    @Test
+    void concurrentJoinsOnSameCodeAdmitExactlyOne() throws InterruptedException {
+        MatchManager matchManager = newManager();
+        GameHandle gameHandle = matchManager.create(ALICE);
+        String code = gameHandle.code();
+
+        int joinerCount = 50;
+        List<JoinResult> results =
+                runConcurrently(joinerCount, i -> matchManager.join(PlayerId.of("p"+ i), code));
+
+        long joined = results.stream().filter(r -> r instanceof Joined).count();
+        long notJoinable = results.stream().filter(r -> r instanceof NotJoinable).count();
+        assertEquals(1, joined, "exactly one joiner should be admitted");
+        assertEquals(joinerCount - 1, notJoinable, "every other joiner should be turned away");
+    }
+
+    @Test
+    void quickMatchPlayerBJoinsPLayerA() throws InterruptedException {
+        MatchManager matchManager = newManager();
+
+        Waiting aliceResult = assertInstanceOf(Waiting.class, matchManager.quickMatch(ALICE));
+        Paired bobResult = assertInstanceOf(Paired.class, matchManager.quickMatch(BOB));
+
+        assertEquals(aliceResult.gameId(), bobResult.gameId());
+        awaitEvent(sinks.get(aliceResult.gameId()), OpponentJoined.class);
+
+    }
+    @Test
+    void concurrentQuickMatchesPairEveryoneWithoutDoublePairing() throws InterruptedException {
+        MatchManager manager = newManager();
+        int playerCount = 50;
+
+        List<QuickMatchResult> results =
+                runConcurrently(playerCount, i -> manager.quickMatch(PlayerId.of("p" + i)));
+
+        long paired  = results.stream().filter(r -> r instanceof Paired).count();
+        long waiting = results.stream().filter(r -> r instanceof Waiting).count();
+        assertEquals(playerCount / 2, paired);
+        assertEquals(playerCount / 2, waiting);
+
+        List<GameId> pairedGameIds = results.stream()
+                .filter(Paired.class::isInstance).map(Paired.class::cast).map(Paired::gameId).toList();
+        assertEquals(pairedGameIds.size(), Set.copyOf(pairedGameIds).size());
+    }
+
+    @Test
+    void quickMatchSkipsStaleWaiter(){
+        MatchManager manager= newManager();
+        manager.quickMatch(ALICE);
+        manager.markWaitingStale();
+        QuickMatchResult bobResult = manager.quickMatch(BOB);
+
+        assertInstanceOf(Waiting.class, bobResult);
+    }
+
+    @Test
+    void quickMatchDoesNotPairAPlayerWithThemselves() {
+        MatchManager manager = newManager();
+
+        Waiting first  = assertInstanceOf(Waiting.class, manager.quickMatch(ALICE));
+        Waiting second = assertInstanceOf(Waiting.class, manager.quickMatch(ALICE));
+
+        assertEquals(first.gameId(), second.gameId());
+    }
+
+
 }
