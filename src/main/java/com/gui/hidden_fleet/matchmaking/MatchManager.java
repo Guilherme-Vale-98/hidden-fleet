@@ -8,12 +8,14 @@ import com.gui.hidden_fleet.domain.Game;
 import com.gui.hidden_fleet.domain.GameId;
 import com.gui.hidden_fleet.domain.PlayerId;
 
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class MatchManager {
     private final ConcurrentHashMap<GameId, GameEntry> gameIdToGameEntry = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<PlayerId,GameId> playerIdToGameIdMap = new ConcurrentHashMap<>();
     private final EventSinkFactory eventSinkFactory;
     private AtomicReference<Waiter> waitingSlot = new AtomicReference<>();
 
@@ -36,6 +38,7 @@ public class MatchManager {
         } while (codeToGameId.putIfAbsent(gameCode, game.gameId()) != null);
 
         gameIdToGameEntry.put(game.gameId(), new GameEntry(playerA, gameActor, gameCode));
+        playerIdToGameIdMap.put(playerA, game.gameId());
         return new GameHandle(game.gameId(), gameCode);
     }
 
@@ -50,6 +53,10 @@ public class MatchManager {
         if (entry == null) return;
         entry.getGameActor().stop();
         codeToGameId.remove(entry.getGameCode());
+        playerIdToGameIdMap.remove(entry.getHost(), gameId);
+        if (entry.getSecondPlayer() != null) {
+            playerIdToGameIdMap.remove(entry.getSecondPlayer(), gameId);
+        }
     }
 
     public JoinResult join(PlayerId joiner, String code){
@@ -64,6 +71,8 @@ public class MatchManager {
         if (!entry.claim()) return new NotJoinable();
 
         route(gameId, new JoinCommand(joiner));
+        playerIdToGameIdMap.put(joiner, gameId);
+        entry.setSecondPlayer(joiner);
         return new Joined(gameId);
     }
 
@@ -72,6 +81,10 @@ public class MatchManager {
         if(curr != null){
             curr.stale().set(true);
         }
+    }
+
+    public Optional<GameId> gameOf(PlayerId playerId){
+        return Optional.ofNullable(playerIdToGameIdMap.get(playerId));
     }
 
     public QuickMatchResult quickMatch(PlayerId player){
@@ -89,6 +102,8 @@ public class MatchManager {
                     GameEntry entry = gameIdToGameEntry.get(curr.gameId());
                     if(entry != null && entry.claim()){
                         route(curr.gameId(), new JoinCommand(player));
+                        playerIdToGameIdMap.put(player, curr.gameId() );
+                        entry.setSecondPlayer(player);
                         return new Paired(curr.gameId());
                     }
                 }

@@ -250,5 +250,48 @@ class MatchManagerTest {
         assertEquals(first.gameId(), second.gameId());
     }
 
+    @Test
+    void gameOfReturnsTheCreatorsGame() {
+        MatchManager manager = newManager();
+        GameHandle handle = manager.create(ALICE);
+        assertEquals(handle.gameId(), manager.gameOf(ALICE).orElseThrow());
+    }
+
+    @Test
+    void gameOfReturnsAJoinersGame() {
+        MatchManager manager = newManager();
+        GameHandle handle = manager.create(ALICE);
+        manager.join(BOB, handle.code());
+        assertEquals(handle.gameId(), manager.gameOf(BOB).orElseThrow());
+    }
+
+    @Test
+    void gameOfReturnsTheSameGameForBothQuickMatchedPlayers() {
+        MatchManager manager = newManager();
+        Waiting waiting = assertInstanceOf(Waiting.class, manager.quickMatch(ALICE));
+        Paired paired = assertInstanceOf(Paired.class, manager.quickMatch(BOB));
+
+        assertEquals(waiting.gameId(), manager.gameOf(ALICE).orElseThrow());
+        assertEquals(paired.gameId(), manager.gameOf(BOB).orElseThrow());
+        assertEquals(manager.gameOf(ALICE), manager.gameOf(BOB));
+    }
+
+    @Test
+    void disposeClearsPlayerToGameForBothPlayers() {
+        MatchManager manager = newManager();
+        GameHandle handle = manager.create(ALICE);
+        manager.join(BOB, handle.code());
+
+        manager.dispose(handle.gameId());
+
+        assertTrue(manager.gameOf(ALICE).isEmpty());
+        assertTrue(manager.gameOf(BOB).isEmpty());
+    }
+
+    @Test
+    void gameOfIsEmptyForAPlayerNotInAGame() {
+        MatchManager manager = newManager();
+        assertTrue(manager.gameOf(PlayerId.of("nobody")).isEmpty());
+    }
 
 }

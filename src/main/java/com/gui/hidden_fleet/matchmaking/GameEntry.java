@@ -15,11 +15,21 @@ public class GameEntry {
 
     private final AtomicBoolean claimed = new AtomicBoolean(false);
 
+    private volatile PlayerId secondPlayer;
+
 
     public GameEntry(PlayerId host, GameActor gameActor, String gameCode ) {
         this.host = host;
         this.gameActor = gameActor;
         this.gameCode = gameCode;
+    }
+
+    public void setSecondPlayer(PlayerId secondPlayer) {
+        this.secondPlayer = secondPlayer;
+    }
+
+    public PlayerId getSecondPlayer() {
+        return secondPlayer;
     }
 
 
